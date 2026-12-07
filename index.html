@@ -40,6 +40,9 @@
   .nomap { margin-top:10px; color:var(--muted); font-size:13px; }
   .empty { text-align:center; color:var(--muted); padding:80px 0; grid-column:1/-1; }
   .hidden { display:none; }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
+  button.danger { color:var(--red); border-color:var(--red); }
+  button.del { width:100%; margin-top:10px; padding:8px; font-size:13px; background:transparent; color:var(--red); border:1px solid var(--red); }
 </style>
 </head>
 <body>
@@ -96,6 +99,10 @@
     <div class="stat"><b id="sTotal">0</b><small>Total</small></div>
     <div class="stat"><b id="sOk" style="color:var(--green)">0</b><small>Unlocks</small></div>
     <div class="stat"><b id="sBad" style="color:var(--red)">0</b><small>Failed tries</small></div>
+  </div>
+  <div class="toolbar">
+    <div id="acct" class="day"></div>
+    <button class="ghost danger" id="deleteAll">Delete all</button>
   </div>
   <div id="list" class="grid"></div>
 </main>
@@ -174,8 +181,16 @@
 
   // ---- dashboard data ----
   async function load() {
+    const { data: sess } = await sb.auth.getSession();
+    const user = sess.session ? sess.session.user : null;
+
     const { data: events, error } = await sb.from("events")
       .select("*").order("created_at", { ascending: false }).limit(100);
+
+    // shows which account this page is logged in as (compare with user_id in Supabase)
+    $("acct").textContent = user
+      ? "Logged in as " + user.email + "  |  User ID: " + user.id + (events ? "  |  Reports: " + events.length : "")
+      : "";
 
     if (error) { $("list").innerHTML = '<div class="empty">Error: ' + esc(error.message) + '</div>'; return; }
 
@@ -183,13 +198,17 @@
     $("sOk").textContent = events.filter(e => e.type === "SUCCESSFUL_UNLOCK").length;
     $("sBad").textContent = events.filter(e => e.type === "FAILED_UNLOCK").length;
 
-    if (!events.length) { $("list").innerHTML = '<div class="empty">No reports yet</div>'; return; }
+    if (!events.length) {
+      $("list").innerHTML = '<div class="empty">No reports for this account yet.<br><br>If the app already sent reports, the app is logged in with a different email than this page.</div>';
+      return;
+    }
 
     // photos are private, so each needs a temporary signed link
     const paths = events.map(e => e.photo_path).filter(Boolean);
     const urls = {};
     if (paths.length) {
-      const { data: signed } = await sb.storage.from("photos").createSignedUrls(paths, 3600);
+      const { data: signed, error: signErr } = await sb.storage.from("photos").createSignedUrls(paths, 3600);
+      if (signErr) console.error("Photo links failed:", signErr.message);
       (signed || []).forEach(s => { if (s.signedUrl) urls[s.path] = s.signedUrl; });
     }
 
@@ -207,9 +226,38 @@
         <span class="tag ${ok ? "ok" : "bad"}">${ok ? "🔒 UNLOCK SUCCESS" : "🔓 UNLOCK FAILED"}</span>
         <div class="time">${esc(d.toLocaleTimeString())}</div>
         <div class="day">${esc(d.toLocaleDateString(undefined, { weekday:"long", day:"numeric", month:"short", year:"numeric" }))}</div>
-        ${map}</div></div>`;
+        ${map}
+        <button class="del" data-id="${esc(e.id)}" data-path="${esc(e.photo_path || "")}">🗑 Delete</button>
+        </div></div>`;
     }).join("");
   }
+
+  // ---- delete (photo file + row) ----
+  async function removeEvents(items) {
+    const paths = items.map(i => i.path).filter(Boolean);
+    if (paths.length) {
+      const { error: sErr } = await sb.storage.from("photos").remove(paths);
+      if (sErr) { alert("Could not delete photo: " + sErr.message); return false; }
+    }
+    const { error } = await sb.from("events").delete().in("id", items.map(i => i.id));
+    if (error) { alert("Could not delete report: " + error.message); return false; }
+    return true;
+  }
+
+  $("list").addEventListener("click", async ev => {
+    const btn = ev.target.closest("button.del");
+    if (!btn) return;
+    if (!confirm("Delete this report and its photo? This cannot be undone.")) return;
+    if (await removeEvents([{ id: btn.dataset.id, path: btn.dataset.path }])) load();
+  });
+
+  $("deleteAll").onclick = async () => {
+    const { data: rows, error } = await sb.from("events").select("id, photo_path");
+    if (error) return alert("Error: " + error.message);
+    if (!rows.length) return alert("Nothing to delete.");
+    if (!confirm("Delete ALL " + rows.length + " reports and photos? This cannot be undone.")) return;
+    if (await removeEvents(rows.map(r => ({ id: r.id, path: r.photo_path })))) load();
+  };
 
   // ---- buttons ----
   $("registerBtn").onclick = register;
