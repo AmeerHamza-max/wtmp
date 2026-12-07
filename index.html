@@ -11,12 +11,18 @@
   header { display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid #29434A; }
   h1 { margin:0; font-size:20px; } h1 span { color:var(--cyan); }
   main { max-width:1000px; margin:0 auto; padding:20px; }
-  .box { background:var(--card); border-radius:14px; padding:20px; max-width:380px; margin:60px auto; }
-  input { width:100%; padding:12px; margin:6px 0; border-radius:10px; border:1px solid #29434A; background:#0D2025; color:#fff; font-size:15px; }
-  button { padding:11px 16px; border:0; border-radius:10px; background:var(--cyan); color:#0D2025; font-weight:700; cursor:pointer; font-size:14px; }
-  button.ghost { background:transparent; color:var(--cyan); border:1px solid var(--cyan); }
-  .row { display:flex; gap:10px; margin-top:8px; }
-  .msg { color:var(--amber); font-size:13px; min-height:18px; margin-top:8px; }
+  .box { background:var(--card); border-radius:14px; padding:24px; max-width:400px; margin:50px auto; }
+  .box h2 { margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:14px; margin:0 0 14px; }
+  label { font-size:13px; color:var(--muted); display:block; margin-top:10px; }
+  input { width:100%; padding:12px; margin-top:4px; border-radius:10px; border:1px solid #29434A; background:#0D2025; color:#fff; font-size:15px; }
+  button { padding:12px 16px; border:0; border-radius:10px; background:var(--cyan); color:#0D2025; font-weight:700; cursor:pointer; font-size:15px; }
+  button.full { width:100%; margin-top:16px; }
+  button.ghost { background:transparent; color:var(--cyan); border:1px solid var(--cyan); padding:8px 14px; font-size:13px; }
+  .switch { text-align:center; margin-top:16px; font-size:14px; color:var(--muted); }
+  .switch a { color:var(--cyan); cursor:pointer; font-weight:700; text-decoration:none; }
+  .msg { font-size:13px; min-height:18px; margin-top:12px; color:var(--amber); }
+  .msg.good { color:var(--green); }
   .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:18px; }
   .stat { background:var(--card); border-radius:14px; padding:14px; text-align:center; }
   .stat b { font-size:24px; display:block; }
@@ -32,7 +38,7 @@
   .day { color:var(--muted); font-size:13px; }
   a.map { display:block; margin-top:10px; text-align:center; text-decoration:none; background:var(--cyan); color:#0D2025; font-weight:700; padding:9px; border-radius:10px; font-size:14px; }
   .nomap { margin-top:10px; color:var(--muted); font-size:13px; }
-  .empty { text-align:center; color:var(--muted); padding:80px 0; }
+  .empty { text-align:center; color:var(--muted); padding:80px 0; grid-column:1/-1; }
   .hidden { display:none; }
 </style>
 </head>
@@ -47,18 +53,44 @@
   </div>
 </header>
 
-<div id="loginView" class="box">
-  <h2 style="margin-top:0">Log in</h2>
-  <p style="color:var(--muted);font-size:14px">Use the same email and password as in the app.</p>
-  <input id="email" type="email" placeholder="Email" autocomplete="username">
-  <input id="password" type="password" placeholder="Password" autocomplete="current-password">
-  <div class="row">
-    <button id="loginBtn">Log in</button>
-    <button class="ghost" id="signupBtn">Create account</button>
-  </div>
+<!-- ========== LOGIN PAGE ========== -->
+<div id="loginView" class="box hidden">
+  <h2>Log in</h2>
+  <p class="sub">Welcome back. Log in to see your reports.</p>
+
+  <label for="lEmail">Email</label>
+  <input id="lEmail" type="email" placeholder="you@example.com" autocomplete="username">
+
+  <label for="lPass">Password</label>
+  <input id="lPass" type="password" placeholder="Your password" autocomplete="current-password">
+
+  <button class="full" id="loginBtn">Log in</button>
   <div class="msg" id="loginMsg"></div>
+
+  <div class="switch">New here? <a onclick="go('register')">Create an account</a></div>
 </div>
 
+<!-- ========== REGISTER PAGE ========== -->
+<div id="registerView" class="box hidden">
+  <h2>Create account</h2>
+  <p class="sub">Register once. Use the same email and password in the app.</p>
+
+  <label for="rEmail">Email</label>
+  <input id="rEmail" type="email" placeholder="you@example.com" autocomplete="username">
+
+  <label for="rPass">Password (min 6 characters)</label>
+  <input id="rPass" type="password" placeholder="Choose a password" autocomplete="new-password">
+
+  <label for="rPass2">Confirm password</label>
+  <input id="rPass2" type="password" placeholder="Type the password again" autocomplete="new-password">
+
+  <button class="full" id="registerBtn">Register</button>
+  <div class="msg" id="registerMsg"></div>
+
+  <div class="switch">Already have an account? <a onclick="go('login')">Log in</a></div>
+</div>
+
+<!-- ========== DASHBOARD ========== -->
 <main id="appView" class="hidden">
   <div class="stats">
     <div class="stat"><b id="sTotal">0</b><small>Total</small></div>
@@ -78,17 +110,69 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  async function show(session) {
-    const loggedIn = !!session;
-    $("loginView").classList.toggle("hidden", loggedIn);
-    $("appView").classList.toggle("hidden", !loggedIn);
-    $("bar").classList.toggle("hidden", !loggedIn);
-    if (loggedIn) {
-      $("who").textContent = session.user.email;
-      await load();
+  let signedIn = false;
+
+  // ---- which page is visible: #login, #register, or the dashboard ----
+  function go(page) {
+    location.hash = page;
+    render();
+  }
+
+  function render() {
+    const page = location.hash === "#register" ? "register" : "login";
+    $("loginView").classList.toggle("hidden", signedIn || page !== "login");
+    $("registerView").classList.toggle("hidden", signedIn || page !== "register");
+    $("appView").classList.toggle("hidden", !signedIn);
+    $("bar").classList.toggle("hidden", !signedIn);
+  }
+
+  window.addEventListener("hashchange", render);
+
+  function setMsg(id, text, good) {
+    const el = $(id);
+    el.textContent = text;
+    el.classList.toggle("good", !!good);
+  }
+
+  // ---- register ----
+  async function register() {
+    const email = $("rEmail").value.trim();
+    const pass = $("rPass").value;
+    const pass2 = $("rPass2").value;
+
+    if (!email) return setMsg("registerMsg", "Enter your email.");
+    if (pass.length < 6) return setMsg("registerMsg", "Password must be at least 6 characters.");
+    if (pass !== pass2) return setMsg("registerMsg", "Passwords do not match.");
+
+    setMsg("registerMsg", "Please wait...", true);
+    const { data, error } = await sb.auth.signUp({ email, password: pass });
+
+    if (error) return setMsg("registerMsg", error.message);
+
+    if (data.session) {
+      setMsg("registerMsg", "");          // already logged in (email confirmation is OFF)
+    } else {
+      $("lEmail").value = email;          // email confirmation is ON: confirm, then log in
+      go("login");
+      setMsg("loginMsg", "Account created. Confirm your email, then log in.", true);
     }
   }
 
+  // ---- login ----
+  async function login() {
+    const email = $("lEmail").value.trim();
+    const pass = $("lPass").value;
+
+    if (!email || !pass) return setMsg("loginMsg", "Enter your email and password.");
+
+    setMsg("loginMsg", "Please wait...", true);
+    const { error } = await sb.auth.signInWithPassword({ email, password: pass });
+
+    if (error) return setMsg("loginMsg", error.message);
+    setMsg("loginMsg", "");
+  }
+
+  // ---- dashboard data ----
   async function load() {
     const { data: events, error } = await sb.from("events")
       .select("*").order("created_at", { ascending: false }).limit(100);
@@ -101,7 +185,7 @@
 
     if (!events.length) { $("list").innerHTML = '<div class="empty">No reports yet</div>'; return; }
 
-    // private photos need a temporary signed link
+    // photos are private, so each needs a temporary signed link
     const paths = events.map(e => e.photo_path).filter(Boolean);
     const urls = {};
     if (paths.length) {
@@ -112,7 +196,9 @@
     $("list").innerHTML = events.map(e => {
       const d = new Date(e.created_at);
       const ok = e.type === "SUCCESSFUL_UNLOCK";
-      const img = urls[e.photo_path] ? `<img src="${esc(urls[e.photo_path])}" alt="photo" onclick="window.open(this.src)">` : '<img alt="">';
+      const img = urls[e.photo_path]
+        ? `<img src="${esc(urls[e.photo_path])}" alt="photo" onclick="window.open(this.src)">`
+        : '<img alt="">';
       const map = (e.lat != null && e.lon != null)
         ? `<a class="map" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lon}">📍 Open in Google Maps</a>
            <div class="day" style="margin-top:6px">±${Math.round(e.accuracy || 0)} m</div>`
@@ -125,24 +211,31 @@
     }).join("");
   }
 
-  async function auth(signUp) {
-    const email = $("email").value.trim(), password = $("password").value;
-    $("loginMsg").textContent = "Please wait...";
-    const { data, error } = signUp
-      ? await sb.auth.signUp({ email, password })
-      : await sb.auth.signInWithPassword({ email, password });
-    if (error) { $("loginMsg").textContent = error.message; return; }
-    if (!data.session) { $("loginMsg").textContent = "Account created. Confirm your email, then log in."; return; }
-    $("loginMsg").textContent = "";
-  }
-
-  $("loginBtn").onclick = () => auth(false);
-  $("signupBtn").onclick = () => auth(true);
+  // ---- buttons ----
+  $("registerBtn").onclick = register;
+  $("loginBtn").onclick = login;
   $("logout").onclick = () => sb.auth.signOut();
   $("refresh").onclick = load;
 
-  sb.auth.onAuthStateChange((_event, session) => show(session));
-  sb.auth.getSession().then(({ data }) => show(data.session));
+  ["lEmail", "lPass"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") login(); }));
+  ["rEmail", "rPass", "rPass2"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") register(); }));
+
+  // ---- react to login / logout ----
+  function onSession(session) {
+    signedIn = !!session;
+    if (signedIn) {
+      $("who").textContent = session.user.email;
+      location.hash = "";
+      render();
+      load();
+    } else {
+      if (location.hash !== "#register") location.hash = "login";
+      render();
+    }
+  }
+
+  sb.auth.onAuthStateChange((_event, session) => onSession(session));
+  sb.auth.getSession().then(({ data }) => onSession(data.session));
 </script>
 </body>
 </html>
